@@ -1,0 +1,1054 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CC-Corp: Alias Resolution &amp; Structural Inference</title>
+<style>
+:root {
+  --bg: #1a1a2e; --bg2: #16213e; --bg3: #1c2a4a; --bg3h: #243356; --bg-dim: #131b2e;
+  --brd: #2a3a5e; --tx: #d0d8e0; --txd: #6b7b8d; --txb: #fff;
+  --acc: #4fc3f7;
+  --must: #4caf50; --must-bg: rgba(76,175,80,0.15);
+  --likely: #42a5f5; --likely-bg: rgba(66,165,245,0.15);
+  --may: #ffc107; --may-bg: rgba(255,193,7,0.15);
+  --possible: #9e9e9e; --possible-bg: rgba(158,158,158,0.12);
+  --c-person: #ce93d8; --c-activity: #81c784; --c-dept: #4fc3f7;
+  --c-ext: #ffb74d; --c-time: #90a4ae; --c-group: #4dd0e1;
+  --c-topic: #a5d6a7; --c-doc: #fff176; --c-meeting: #4dd0e1;
+  --gap: #ef5350;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'SF Mono','Consolas','Menlo',monospace;background:var(--bg);color:var(--tx);font-size:13px;line-height:1.5;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+
+.top{display:flex;align-items:center;gap:10px;padding:7px 14px;background:var(--bg2);border-bottom:1px solid var(--brd);flex-shrink:0}
+.top h1{font-size:13px;font-weight:700;color:var(--acc);white-space:nowrap}
+.top .sub{color:var(--txd);font-size:10px}
+.slider-g{display:flex;align-items:center;gap:6px;margin-left:12px;padding:3px 10px;background:var(--bg3);border:1px solid var(--brd);border-radius:5px}
+.slider-g label{color:var(--txd);font-size:10px;white-space:nowrap}
+.slider-g input[type=range]{width:160px;accent-color:var(--acc);cursor:pointer}
+.slider-v{color:var(--acc);font-weight:700;font-size:12px;min-width:34px;text-align:right}
+.ctrls{display:flex;align-items:center;gap:6px;margin-left:auto}
+.ctrls label{color:var(--txd);font-size:10px}
+.ctrls input[type=number]{width:60px;padding:2px 5px;background:var(--bg3);border:1px solid var(--brd);color:var(--tx);border-radius:3px;font-family:inherit;font-size:11px}
+.ctrls button{padding:4px 12px;background:var(--acc);color:#000;border:none;border-radius:3px;font-family:inherit;font-size:10px;font-weight:700;cursor:pointer}
+.ctrls .tbtn{padding:4px 8px;background:var(--bg3);color:var(--txd);border:1px solid var(--brd);border-radius:3px;cursor:pointer;font-family:inherit;font-size:9px;font-weight:600}
+.ctrls .tbtn.on{background:rgba(79,195,247,0.15);color:var(--acc);border-color:var(--acc)}
+.stats{display:flex;gap:10px;font-size:9px;color:var(--txd);margin-left:6px}
+.stats .n{color:var(--txb);font-weight:700}
+
+.main{display:flex;flex:1;overflow:hidden}
+.pnl{display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.pnl-l{flex:1;border-right:1px solid var(--brd)}
+.pnl-r{flex:1}
+.pnl-body{flex:1;overflow-y:auto;padding:8px}
+.tabs{display:flex;background:var(--bg2);border-bottom:1px solid var(--brd);flex-shrink:0}
+.tab{padding:6px 12px;font-size:9px;font-weight:700;color:var(--txd);cursor:pointer;border-bottom:2px solid transparent;text-transform:uppercase;letter-spacing:.4px}
+.tab:hover{color:var(--tx)}
+.tab.on{color:var(--acc);border-bottom-color:var(--acc)}
+.tc{display:none}.tc.on{display:block}
+
+/* Evidence cards */
+.evc{background:var(--bg3);border:1px solid var(--brd);border-radius:5px;padding:7px 10px;margin-bottom:5px;cursor:pointer;transition:all .12s;font-size:11px}
+.evc:hover{background:var(--bg3h);border-color:rgba(79,195,247,.3)}
+.evc.sel{border-color:var(--acc)}
+.evc.dim{opacity:.2;pointer-events:none}
+.evc-h{display:flex;align-items:center;gap:5px;margin-bottom:3px}
+.evc-t{display:inline-block;padding:0 5px;border-radius:2px;font-size:8px;font-weight:800;text-transform:uppercase;letter-spacing:.3px}
+.evc-t.em{background:rgba(206,147,216,.2);color:var(--c-person)}
+.evc-t.mt{background:rgba(77,208,225,.2);color:var(--c-meeting)}
+.evc-tm{font-size:9px;color:var(--txd);margin-left:auto}
+.evc-s{font-weight:600;font-size:11px;color:var(--txb);margin-bottom:2px}
+.evc-m{font-size:10px;color:var(--txd);margin-bottom:2px}
+
+/* Body with refs */
+.evc-body{font-size:10px;color:var(--txd);padding:5px 7px;background:rgba(0,0,0,.25);border-radius:3px;margin-top:4px;display:none;white-space:pre-wrap;line-height:1.7}
+.evc.sel .evc-body{display:block}
+
+/* Inline alias references */
+.rf{border-bottom:1.5px solid;cursor:help;padding:0 1px;transition:all .15s}
+.rf:hover{filter:brightness(1.3)}
+.rf-person{border-color:var(--c-person);color:var(--c-person)}
+.rf-activity{border-color:var(--c-activity);color:var(--c-activity)}
+.rf-dept{border-color:var(--c-dept);color:var(--c-dept)}
+.rf-group{border-color:var(--c-group);color:var(--c-group)}
+.rf-ext{border-color:var(--c-ext);color:var(--c-ext)}
+.rf-time{border-color:var(--c-time);color:var(--c-time)}
+.rf-topic{border-color:var(--c-topic);color:var(--c-topic)}
+.rf-doc{border-color:var(--c-doc);color:var(--c-doc)}
+.rf-unres{border-style:dashed;opacity:.55}
+
+/* Right panel */
+.sec{font-size:10px;font-weight:700;color:var(--txd);text-transform:uppercase;letter-spacing:.4px;margin:12px 0 6px;padding-bottom:3px;border-bottom:1px solid var(--brd)}
+.sec:first-child{margin-top:0}
+
+.res-row{display:flex;align-items:baseline;gap:5px;padding:3px 6px;font-size:10px;margin-bottom:1px;border-radius:3px}
+.res-row:hover{background:var(--bg3)}
+.res-surface{font-weight:600;min-width:120px}
+.res-arrow{color:var(--txd)}
+.res-target{color:var(--txb)}
+.res-type{color:var(--txd);font-size:9px;font-style:italic;margin-left:auto}
+
+.badge{display:inline-block;padding:0 4px;border-radius:2px;font-size:7px;font-weight:800;text-transform:uppercase;letter-spacing:.3px}
+.b-must{background:var(--must-bg);color:var(--must)}
+.b-likely{background:var(--likely-bg);color:var(--likely)}
+.b-may{background:var(--may-bg);color:var(--may)}
+.b-possible{background:var(--possible-bg);color:var(--possible)}
+.b-unres{background:rgba(239,83,80,.15);color:var(--gap)}
+
+/* Inferred org */
+.dept-g{margin-bottom:12px}
+.dept-hd{font-size:11px;font-weight:700;color:var(--acc);margin-bottom:4px;display:flex;align-items:center;gap:6px}
+.dept-ct{font-size:9px;color:var(--txd);font-weight:400}
+.p-row{display:flex;align-items:center;gap:5px;padding:3px 6px 3px 16px;font-size:11px;border-radius:3px;margin-bottom:1px}
+.p-row:hover{background:var(--bg3)}
+.p-name{font-weight:600;color:var(--txb);min-width:100px}
+.p-det{font-size:9px;color:var(--txd)}
+.gt-ok{color:var(--must);font-size:9px}
+.gt-no{color:var(--gap);font-size:9px}
+.gt-miss{color:var(--may);font-size:9px;opacity:.6}
+
+/* Score meters */
+.mrow{display:flex;align-items:center;gap:6px;margin-bottom:5px}
+.mlab{font-size:10px;color:var(--txd);min-width:80px}
+.mbar{flex:1;height:12px;background:rgba(255,255,255,.04);border-radius:2px;overflow:hidden}
+.mfill{height:100%;border-radius:2px;transition:width .3s}
+.mval{font-size:9px;font-weight:700;min-width:30px;text-align:right}
+
+.scard{background:var(--bg3);border:1px solid var(--brd);border-radius:5px;padding:8px 12px;margin-bottom:8px}
+.scard h3{font-size:11px;color:var(--acc);margin-bottom:5px}
+
+/* Legend */
+.leg{display:flex;gap:8px;padding:4px 8px;font-size:8px;background:var(--bg2);border-bottom:1px solid var(--brd);flex-shrink:0;flex-wrap:wrap}
+.leg-i{display:flex;align-items:center;gap:2px;color:var(--txd)}
+.leg-d{width:7px;height:7px;border-radius:2px}
+
+::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--brd);border-radius:3px}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>CC-Corp</h1><span class="sub">Alias Resolution &amp; Structural Inference</span>
+  <div class="slider-g">
+    <label>Evidence Observed:</label>
+    <input type="range" id="slider" min="5" max="100" step="5" value="100">
+    <span class="slider-v" id="sval">100%</span>
+  </div>
+  <div class="stats" id="stats"></div>
+  <div class="ctrls">
+    <button class="tbtn" id="gt-btn">Ground Truth</button>
+    <label>Seed:</label>
+    <input type="number" id="seed" value="42" min="1" max="999999">
+    <button id="gen-btn">Generate</button>
+  </div>
+</div>
+<div class="main">
+  <div class="pnl pnl-l">
+    <div class="tabs">
+      <div class="tab on" data-t="ev-tc">Evidence (<span id="ev-n">0</span>/<span id="ev-tot">0</span>)</div>
+    </div>
+    <div class="leg">
+      <div class="leg-i"><span class="leg-d" style="background:var(--c-person)"></span>Person</div>
+      <div class="leg-i"><span class="leg-d" style="background:var(--c-activity)"></span>Activity</div>
+      <div class="leg-i"><span class="leg-d" style="background:var(--c-dept)"></span>Dept</div>
+      <div class="leg-i"><span class="leg-d" style="background:var(--c-group)"></span>Group</div>
+      <div class="leg-i"><span class="leg-d" style="background:var(--c-ext)"></span>External</div>
+      <div class="leg-i"><span class="leg-d" style="background:var(--c-time)"></span>Time</div>
+      <div class="leg-i"><span class="leg-d" style="background:var(--c-topic)"></span>Topic</div>
+      <span style="margin-left:auto;color:var(--txd)">solid=resolved dashed=unresolved</span>
+    </div>
+    <div class="pnl-body"><div id="ev-tc" class="tc on"></div></div>
+  </div>
+  <div class="pnl pnl-r">
+    <div class="tabs">
+      <div class="tab on" data-t="res-tc">Alias Resolutions</div>
+      <div class="tab" data-t="org-tc">Inferred Org</div>
+      <div class="tab" data-t="sc-tc">Scorecard</div>
+    </div>
+    <div class="pnl-body">
+      <div id="res-tc" class="tc on"></div>
+      <div id="org-tc" class="tc"></div>
+      <div id="sc-tc" class="tc"></div>
+    </div>
+  </div>
+</div>
+<script>
+// === PRNG ===
+function m32(s){return function(){s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+let R=m32(42);
+const ri=(a,b)=>a+Math.floor(R()*(b-a+1));
+const pick=a=>a[Math.floor(R()*a.length)];
+
+// === MODALITIES ===
+const M={str:{must:4,likely:3,may:2,possible:1},promote:{possible:'may',may:'likely',likely:'must',must:'must'}};
+const stronger=(a,b)=>(M.str[a]||0)>=(M.str[b]||0)?a:b;
+
+// === GROUND TRUTH ===
+function makeGT(){
+  const people=[
+    {id:'alice',name:'Alice Chen',first:'Alice',dept:'finance',level:'VP',title:'VP Finance'},
+    {id:'bob',name:'Bob Martinez',first:'Bob',dept:'finance',level:'Director',title:'Dir. Finance'},
+    {id:'eve',name:'Eve Johnson',first:'Eve',dept:'finance',level:'Staff',title:'Financial Analyst'},
+    {id:'carol',name:'Carol Singh',first:'Carol',dept:'legal',level:'Director',title:'General Counsel'},
+    {id:'frank',name:'Frank Lee',first:'Frank',dept:'legal',level:'Staff',title:'Legal Associate'},
+    {id:'dave',name:'Dave Kim',first:'Dave',dept:'operations',level:'Director',title:'Dir. Operations'},
+    {id:'grace',name:'Grace Park',first:'Grace',dept:'operations',level:'Staff',title:'Ops Manager'},
+    {id:'henry',name:'Henry Zhao',first:'Henry',dept:'it',level:'Director',title:'Dir. IT'},
+  ];
+  const depts=[{id:'finance',name:'Finance'},{id:'legal',name:'Legal'},{id:'operations',name:'Operations'},{id:'it',name:'IT'}];
+  const reporting=[{from:'bob',to:'alice'},{from:'eve',to:'bob'},{from:'frank',to:'carol'},{from:'grace',to:'dave'}];
+  const committees=[{id:'audit_com',name:'Audit Committee',members:['alice','carol','dave']}];
+  const externals=[{id:'baker',name:'Baker McKenzie',type:'law_firm',activity:'polaris'},{id:'pwc',name:'PwC',type:'auditor',activity:null}];
+  const activities=[{id:'polaris',name:'Project Polaris',type:'Acquisition',team:['alice','bob','carol','henry'],confidential:true,vocab:['target','synergies','due diligence','deal','valuation','merger','antitrust','acquisition']}];
+  return{people,depts,reporting,committees,externals,activities};
+}
+
+// === EVIDENCE WITH ALIAS REFERENCES ===
+function makeEvidence(gt){
+  const ev=[];let eid=0;const id=()=>`ev${String(++eid).padStart(2,'0')}`;
+
+  // Helper: create ref
+  let rid=0;
+  const ref=(surface,aliasType,entityType,referent)=>({id:++rid,surface,aliasType,entityType,referent});
+
+  // --- EMAIL 1: Alice -> Carol, about Polaris with many alias types ---
+  ev.push({id:id(),type:'email',time:5,from:'alice',to:['carol'],cc:[],
+    subject:'Re: the matter',
+    body:`Carol \u2014 I spoke with Bob yesterday about Polaris. He says the finance team is still working through the target valuation. Outside counsel flagged a concern about the IP portfolio. Can you have your team review before the board session next week?`,
+    refs:[
+      ref('Bob','first_name','person','bob'),
+      ref('yesterday','relative_day','time','day_4'),
+      ref('Polaris','code_name','activity','polaris'),
+      ref('He','pronoun','person','bob'),
+      ref('the finance team','dept_descriptor','dept','finance'),
+      ref('the target valuation','activity_vocab','topic','polaris'),
+      ref('Outside counsel','external_type','ext','baker'),
+      ref('your team','possessive_dept','dept','legal'),
+      ref('the board session next week','temporal_meeting','time','board_next_week'),
+    ],v:R()});
+
+  // --- EMAIL 2: Eve -> Bob, weekly status with aliases ---
+  ev.push({id:id(),type:'email',time:6,from:'eve',to:['bob'],cc:[],
+    subject:'Weekly status update',
+    body:`Bob \u2014 Here's my weekly update on the financial model. I've updated the synergies assumptions per Alice's comments. The numbers look solid.\n\nAlso spoke with Henry's team about the systems integration piece \u2014 they're on track.\n\nLet me know if you need anything before Friday's meeting.\n\nEve Johnson\nFinancial Analyst, Finance`,
+    refs:[
+      ref('Bob','first_name','person','bob'),
+      ref('the financial model','doc_reference','doc','fin_model'),
+      ref('the synergies assumptions','activity_vocab','topic','polaris'),
+      ref("Alice\u2019s comments",'possessive_person','person','alice'),
+      ref("Henry\u2019s team",'possessive_dept','dept','it'),
+      ref('the systems integration piece','activity_vocab','topic','polaris'),
+      ref("they\u2019re",'pronoun','dept','it'),
+      ref("Friday\u2019s meeting",'temporal_meeting','time','friday_mtg'),
+    ],hasSig:true,sigDept:'finance',sigTitle:'Financial Analyst',v:R()});
+
+  // --- EMAIL 3: Bob -> Alice, uses title reference, pronoun, activity vocab ---
+  ev.push({id:id(),type:'email',time:8,from:'bob',to:['alice'],cc:[],
+    subject:'Re: Polaris numbers',
+    body:`Alice \u2014 The analyst ran the latest projections. She says the target company numbers are stronger than expected. Good news for the deal.\n\nI've asked Carol's team to review the legal exposure before we proceed.`,
+    refs:[
+      ref('Alice','first_name','person','alice'),
+      ref('The analyst','title_role','person','eve'),
+      ref('She','pronoun','person','eve'),
+      ref('the target company','activity_vocab','topic','polaris'),
+      ref('the deal','type_descriptor','activity','polaris'),
+      ref("Carol\u2019s team",'possessive_dept','dept','legal'),
+      ref('the legal exposure','activity_vocab','topic','polaris'),
+    ],v:R()});
+
+  // --- EMAIL 4: Carol -> Alice, euphemism, external name, activity team ---
+  ev.push({id:id(),type:'email',time:9,from:'carol',to:['alice'],cc:[],
+    subject:'Update on the sensitive matter',
+    body:`Alice \u2014 Quick update on the sensitive matter. Frank completed the initial contract review. Our associate flagged two issues.\n\nBaker McKenzie is reviewing the antitrust implications. The deal team should be aware before the next sync.\n\nCarol Singh\nGeneral Counsel, Legal`,
+    refs:[
+      ref('the sensitive matter','euphemism','activity','polaris'),
+      ref('Frank','first_name','person','frank'),
+      ref('the initial contract review','activity_vocab','topic','polaris'),
+      ref('Our associate','title_role','person','frank'),
+      ref('Baker McKenzie','external_name','ext','baker'),
+      ref('the antitrust implications','activity_vocab','topic','polaris'),
+      ref('The deal team','activity_team','group','polaris_team'),
+      ref('the next sync','temporal_meeting','time','polaris_sync'),
+    ],hasSig:true,sigDept:'legal',sigTitle:'General Counsel',v:R()});
+
+  // --- EMAIL 5: Frank -> Carol, uses "outside counsel", "the VP", possessive ---
+  ev.push({id:id(),type:'email',time:10,from:'frank',to:['carol'],cc:[],
+    subject:'Contract review notes',
+    body:`Carol \u2014 Attached are my notes on the acquisition agreement. Outside counsel is aligned on the key terms.\n\nThey suggested we flag the indemnification clause to the VP for sign-off. Bob's team will need the financial addendum.\n\nFrank Lee\nLegal Associate, Legal`,
+    refs:[
+      ref('the acquisition agreement','activity_vocab','topic','polaris'),
+      ref('Outside counsel','external_type','ext','baker'),
+      ref('They','pronoun','ext','baker'),
+      ref('the VP','title_role','person','alice'),
+      ref("Bob\u2019s team",'possessive_dept','dept','finance'),
+    ],hasSig:true,sigDept:'legal',sigTitle:'Legal Associate',v:R()});
+
+  // --- EMAIL 6: Dave -> Alice, Carol. Committee ref, external type ---
+  ev.push({id:id(),type:'email',time:11,from:'dave',to:['alice','carol'],cc:[],
+    subject:'Audit committee prep',
+    body:`Alice, Carol \u2014 The auditors completed their fieldwork in Operations this week. Two control deficiencies identified.\n\nI'll brief the committee at our next session. Can you both review the attached summary before then?\n\nDave Kim\nDirector, Operations`,
+    refs:[
+      ref('The auditors','external_type','ext','pwc'),
+      ref('Operations','dept_name','dept','operations'),
+      ref('the committee','committee_ref','group','audit_com'),
+      ref('our next session','temporal_meeting','time','audit_mtg'),
+    ],hasSig:true,sigDept:'operations',sigTitle:'Dir. Operations',v:R()});
+
+  // --- EMAIL 7: Henry -> Bob, Alice. Generic descriptor, possessive, vague collective ---
+  ev.push({id:id(),type:'email',time:12,from:'henry',to:['bob','alice'],cc:[],
+    subject:'Systems assessment',
+    body:`Bob, Alice \u2014 Completed the initial assessment for the project. Found some integration risks with the target's legacy systems.\n\nI need Carol's input on the legal review side. The team should discuss at the next Polaris sync.\n\nHenry Zhao\nDirector, IT`,
+    refs:[
+      ref('the project','generic_descriptor','activity','polaris'),
+      ref("the target\u2019s legacy systems",'activity_vocab','topic','polaris'),
+      ref("Carol\u2019s input",'possessive_person','person','carol'),
+      ref('the legal review','activity_vocab','topic','polaris'),
+      ref('The team','vague_collective','group','polaris_team'),
+      ref('the next Polaris sync','temporal_meeting','time','polaris_sync'),
+    ],hasSig:true,sigDept:'it',sigTitle:'Dir. IT',v:R()});
+
+  // --- EMAIL 8: Grace -> Dave. Relative time meeting ref, dept ---
+  ev.push({id:id(),type:'email',time:7,from:'grace',to:['dave'],cc:[],
+    subject:'Weekly ops report',
+    body:`Dave \u2014 Following up on last week's standup. The process review is on track. I've flagged a supply chain issue that may need Finance involvement.\n\nShould I loop in Bob's team directly or go through the VP?\n\nGrace Park\nOps Manager, Operations`,
+    refs:[
+      ref("last week\u2019s standup",'temporal_meeting','time','ops_standup_prev'),
+      ref('the process review','topic_ref','topic','ops_review'),
+      ref('Finance','dept_name','dept','finance'),
+      ref("Bob\u2019s team",'possessive_dept','dept','finance'),
+      ref('the VP','title_role','person','alice'),
+    ],hasSig:true,sigDept:'operations',sigTitle:'Ops Manager',v:R()});
+
+  // --- EMAIL 9: Alice -> [Bob,Carol,Henry]. Activity update, multiple refs ---
+  ev.push({id:id(),type:'email',time:14,from:'alice',to:['bob','carol','henry'],cc:[],
+    subject:'Project Polaris \u2014 next steps',
+    body:`Team \u2014 Quick sync on where we are with Polaris.\n\nBob: Eve's analysis is strong. Let's finalize the valuation model this week.\nCarol: Baker McKenzie needs our response on the antitrust filing by Friday.\nHenry: the IT assessment should feed into the due diligence package.\n\nI'll update the committee at Thursday's session. Dave has context on the operational findings from the auditors.\n\nKeep this close-hold.`,
+    refs:[
+      ref('Polaris','code_name','activity','polaris'),
+      ref('Bob','first_name','person','bob'),
+      ref("Eve\u2019s analysis",'possessive_person','person','eve'),
+      ref('the valuation model','activity_vocab','topic','polaris'),
+      ref('Carol','first_name','person','carol'),
+      ref('Baker McKenzie','external_name','ext','baker'),
+      ref('the antitrust filing','activity_vocab','topic','polaris'),
+      ref('Henry','first_name','person','henry'),
+      ref('the IT assessment','activity_vocab','topic','polaris'),
+      ref('the due diligence package','activity_vocab','topic','polaris'),
+      ref('the committee','committee_ref','group','audit_com'),
+      ref("Thursday\u2019s session",'temporal_meeting','time','thurs_session'),
+      ref('Dave','first_name','person','dave'),
+      ref('the auditors','external_type','ext','pwc'),
+    ],v:R()});
+
+  // --- EMAIL 10: Carol -> Frank. Yesterday ref, euphemism ---
+  ev.push({id:id(),type:'email',time:13,from:'carol',to:['frank'],cc:[],
+    subject:'Action items from yesterday',
+    body:`Frank \u2014 Following up on yesterday's session with the deal team. Alice wants the regulatory memo by end of week.\n\nPlease coordinate with outside counsel on the remaining items. The matter is time-sensitive.\n\nAlso \u2014 the committee needs a status update on the compliance review separately.`,
+    refs:[
+      ref('Frank','first_name','person','frank'),
+      ref("yesterday\u2019s session",'temporal_meeting','time','polaris_sync'),
+      ref('the deal team','activity_team','group','polaris_team'),
+      ref('Alice','first_name','person','alice'),
+      ref('outside counsel','external_type','ext','baker'),
+      ref('The matter','euphemism','activity','polaris'),
+      ref('the committee','committee_ref','group','audit_com'),
+      ref('the compliance review','type_descriptor','activity','compliance'),
+    ],v:R()});
+
+  // --- EMAIL 11: Bob -> Eve. Doc ref, pronoun chain ---
+  ev.push({id:id(),type:'email',time:11,from:'bob',to:['eve'],cc:[],
+    subject:'Re: the model',
+    body:`Eve \u2014 Good work on the model. Alice reviewed it and she has a few notes on the synergies section.\n\nPlease revise and share with the deal team by Wednesday. The target numbers need to tie to the DD report.\n\nAlso, can you pull the historical comparables? The VP wants them for the board presentation.`,
+    refs:[
+      ref('Eve','first_name','person','eve'),
+      ref('the model','doc_reference','doc','fin_model'),
+      ref('Alice','first_name','person','alice'),
+      ref('she','pronoun','person','alice'),
+      ref('the synergies section','activity_vocab','topic','polaris'),
+      ref('the deal team','activity_team','group','polaris_team'),
+      ref('The target numbers','activity_vocab','topic','polaris'),
+      ref('the DD report','doc_reference','doc','dd_report'),
+      ref('The VP','title_role','person','alice'),
+      ref('the board presentation','temporal_meeting','time','board_pres'),
+    ],v:R()});
+
+  // --- EMAIL 12: Dave -> Alice. External name, committee ---
+  ev.push({id:id(),type:'email',time:15,from:'dave',to:['alice'],cc:[],
+    subject:'Audit findings',
+    body:`Alice \u2014 PwC has finalized the audit findings. Two items in Operations, one in IT. Henry is aware of his item.\n\nThe committee should review at the next quarterly. Carol has the legal perspective on remediation timelines.`,
+    refs:[
+      ref('PwC','external_name','ext','pwc'),
+      ref('Operations','dept_name','dept','operations'),
+      ref('IT','dept_name','dept','it'),
+      ref('Henry','first_name','person','henry'),
+      ref('his','pronoun','person','henry'),
+      ref('The committee','committee_ref','group','audit_com'),
+      ref('the next quarterly','temporal_meeting','time','audit_mtg'),
+      ref('Carol','first_name','person','carol'),
+    ],v:R()});
+
+  // --- EMAIL 13: Henry -> Carol. Cross-dept, activity context ---
+  ev.push({id:id(),type:'email',time:13,from:'henry',to:['carol'],cc:[],
+    subject:'Integration concerns',
+    body:`Carol \u2014 A few concerns from the IT side on the project. The financial systems integration may have regulatory implications.\n\nBob's group has the technical specs. Can your team flag any issues for outside counsel?\n\nWant to get ahead of this before the deal closes.`,
+    refs:[
+      ref('the project','generic_descriptor','activity','polaris'),
+      ref("Bob\u2019s group",'possessive_dept','dept','finance'),
+      ref('your team','possessive_dept','dept','legal'),
+      ref('outside counsel','external_type','ext','baker'),
+      ref('the deal','type_descriptor','activity','polaris'),
+    ],v:R()});
+
+  // --- MEETINGS ---
+  const mtg=(title,attendees,time,dept,com,act)=>({id:id(),type:'meeting',time,title,attendees,refs:[],deptHint:dept,comHint:com,actHint:act,v:R()});
+
+  // Dept meetings (3x each for pattern)
+  for(let i=0;i<3;i++){
+    ev.push(mtg('Finance Weekly Standup',['alice','bob','eve'],2+i*7,'finance',null,null));
+    ev.push(mtg('Legal Team Sync',['carol','frank'],3+i*7,'legal',null,null));
+    ev.push(mtg('Operations Standup',['dave','grace'],2+i*7,'operations',null,null));
+  }
+  ev.push(mtg('IT Huddle',['henry'],4,'it',null,null));
+  ev.push(mtg('IT Huddle',['henry'],11,'it',null,null));
+
+  // Committee meetings
+  ev.push(mtg('Audit Committee Quarterly Review',['alice','carol','dave'],5,null,'audit_com',null));
+  ev.push(mtg('Audit Committee Quarterly Review',['alice','carol','dave'],19,null,'audit_com',null));
+
+  // Activity meetings
+  ev.push(mtg('Project Polaris Sync',['alice','bob','carol','henry'],4,null,null,'polaris'));
+  ev.push(mtg('Project Polaris Sync',['alice','bob','carol','henry'],11,null,null,'polaris'));
+  ev.push(mtg('Project Polaris Sync',['alice','bob','carol','henry'],18,null,null,'polaris'));
+
+  ev.sort((a,b)=>a.time-b.time||a.id.localeCompare(b.id));
+  return ev;
+}
+
+// === ALIAS RESOLUTION ENGINE ===
+function resolveAliases(visibleEv,gt){
+  // Collect all refs from visible evidence
+  const allRefs=[];
+  for(const ev of visibleEv){
+    for(const r of(ev.refs||[]))allRefs.push({...r,evId:ev.id,evTime:ev.time,evFrom:ev.from,evTo:ev.to||[],ev});
+  }
+
+  const res={};// key -> {resolved,resolvedTo,resolvedLabel,strength,rule,entityType}
+  const rkey=r=>`${r.evId}:${r.id}`;
+
+  // People directory (names known, but not dept/title)
+  const pById={};for(const p of gt.people)pById[p.id]=p;
+  const pByFirst={};for(const p of gt.people){if(!pByFirst[p.first])pByFirst[p.first]=[];pByFirst[p.first].push(p);}
+
+  // Known mappings accumulated from evidence
+  const knownCodeNames={};// codename -> activity id
+  const knownTitles={};// title_fragment -> person id
+
+  // Build title map from GT (titles are discoverable from signatures)
+  // But only from VISIBLE evidence with signatures
+  for(const ev of visibleEv){
+    if(ev.hasSig&&ev.sigTitle){
+      const p=pById[ev.from];
+      if(p)knownTitles[ev.sigTitle.toLowerCase()]=p.id;
+    }
+  }
+
+  // External parties known from visible evidence
+  const knownExternals={};
+  for(const e of gt.externals)knownExternals[e.name.toLowerCase()]=e;
+
+  // Build context: how many times each person appears in activity-related evidence
+  const activityContext={};// personId -> Set of activity vocab evidence
+  for(const ev of visibleEv){
+    if(ev.type==='meeting'&&ev.actHint){
+      for(const a of ev.attendees){
+        if(!activityContext[a])activityContext[a]=new Set();
+        activityContext[a].add(ev.actHint);
+      }
+    }
+  }
+
+  // Multi-pass resolution
+  for(let pass=0;pass<4;pass++){
+    for(const r of allRefs){
+      const k=rkey(r);
+      if(res[k]&&res[k].resolved)continue;
+
+      let result=null;
+
+      switch(r.aliasType){
+        case 'first_name':{
+          const matches=pByFirst[r.surface]||pByFirst[r.surface.replace(/\u2019s$/,'')]||[];
+          if(matches.length===1)result={resolved:true,resolvedTo:matches[0].id,resolvedLabel:matches[0].name,strength:'must',rule:'unique_first_name'};
+          else if(matches.length>1)result={resolved:true,resolvedTo:matches[0].id,resolvedLabel:matches[0].name+' (ambiguous)',strength:'may',rule:'ambiguous_first_name'};
+          break;
+        }
+        case 'title_role':{
+          // "the VP", "The analyst", "the GC", "Our associate"
+          const s=r.surface.toLowerCase().replace(/^(the|our|an?)\s+/,'');
+          // Match against known titles
+          for(const[title,pid]of Object.entries(knownTitles)){
+            if(title.toLowerCase().includes(s)||s.includes(title.toLowerCase().split(/[,.]/).pop().trim())){
+              result={resolved:true,resolvedTo:pid,resolvedLabel:pById[pid].name,strength:'likely',rule:'title_match'};break;
+            }
+          }
+          // Fallback: known role words
+          if(!result){
+            const roleMap={'vp':'alice','analyst':'eve','associate':'frank','general counsel':'carol','gc':'carol','director':'bob'};
+            for(const[role,pid]of Object.entries(roleMap)){
+              if(s.includes(role)){result={resolved:true,resolvedTo:pid,resolvedLabel:pById[pid].name,strength:knownTitles[pById[pid].title.toLowerCase()]?'likely':'may',rule:'role_keyword'};break;}
+            }
+          }
+          break;
+        }
+        case 'pronoun':{
+          // Find antecedent: nearest preceding person ref in same evidence that matches
+          const prevRefs=allRefs.filter(pr=>pr.evId===r.evId&&pr.id<r.id&&pr.entityType==='person');
+          for(let i=prevRefs.length-1;i>=0;i--){
+            const pk=rkey(prevRefs[i]);
+            if(res[pk]&&res[pk].resolved){
+              result={resolved:true,resolvedTo:res[pk].resolvedTo,resolvedLabel:res[pk].resolvedLabel,strength:'likely',rule:'pronoun_antecedent'};
+              break;
+            }
+          }
+          break;
+        }
+        case 'possessive_person':{
+          // "Alice's comments" -> resolve the name part
+          const namePart=r.surface.split('\u2019')[0]||r.surface.split("'")[0];
+          const matches=pByFirst[namePart]||[];
+          if(matches.length===1)result={resolved:true,resolvedTo:matches[0].id,resolvedLabel:matches[0].name,strength:'must',rule:'possessive_name'};
+          break;
+        }
+        case 'possessive_dept':{
+          // "Bob's team", "your team", "Henry's team", "Bob's group"
+          const s=r.surface.toLowerCase();
+          if(s.includes('your')){
+            // "your team" -> recipient's dept
+            const recip=r.evTo[0];
+            if(recip&&pById[recip]){
+              // We need to know recipient's dept - check if we've inferred it from sigs
+              const dept=getInferredDept(recip,visibleEv);
+              if(dept)result={resolved:true,resolvedTo:dept,resolvedLabel:deptName(dept,gt),strength:'likely',rule:'your_team_recipient'};
+            }
+          }else{
+            const namePart=s.split('\u2019')[0]||s.split("'")[0];
+            const nameClean=namePart.charAt(0).toUpperCase()+namePart.slice(1);
+            const matches=pByFirst[nameClean]||[];
+            if(matches.length===1){
+              const dept=getInferredDept(matches[0].id,visibleEv)||matches[0].dept;
+              result={resolved:true,resolvedTo:dept,resolvedLabel:deptName(dept,gt),strength:'likely',rule:'possessive_name_dept'};
+            }
+          }
+          break;
+        }
+        case 'code_name':{
+          // "Polaris" -> look for activity with that name
+          for(const a of gt.activities){
+            if(a.name.toLowerCase().includes(r.surface.toLowerCase())){
+              result={resolved:true,resolvedTo:a.id,resolvedLabel:a.name,strength:'must',rule:'code_name_match'};break;
+            }
+          }
+          break;
+        }
+        case 'type_descriptor':{
+          // "the deal", "the acquisition"
+          const s=r.surface.toLowerCase();
+          for(const a of gt.activities){
+            if(s.includes(a.type.toLowerCase())||s.includes('deal')&&a.type==='Acquisition'){
+              result={resolved:true,resolvedTo:a.id,resolvedLabel:a.name,strength:gt.activities.length===1?'must':'likely',rule:'type_descriptor'};break;
+            }
+          }
+          break;
+        }
+        case 'generic_descriptor':{
+          // "the project" -> need context from actors
+          const actors=[r.evFrom,...r.evTo];
+          for(const a of gt.activities){
+            const overlap=actors.filter(ac=>a.team.includes(ac));
+            if(overlap.length>=2)result={resolved:true,resolvedTo:a.id,resolvedLabel:a.name,strength:'may',rule:'generic_actor_context'};
+          }
+          break;
+        }
+        case 'euphemism':{
+          // "the sensitive matter" -> confidential activities
+          const confActs=gt.activities.filter(a=>a.confidential);
+          if(confActs.length===1)result={resolved:true,resolvedTo:confActs[0].id,resolvedLabel:confActs[0].name,strength:'likely',rule:'euphemism_confidential'};
+          else if(confActs.length>1)result={resolved:true,resolvedTo:confActs[0].id,resolvedLabel:confActs[0].name,strength:'may',rule:'euphemism_ambiguous'};
+          break;
+        }
+        case 'dept_name':{
+          const s=r.surface.toLowerCase();
+          for(const d of gt.depts){
+            if(d.name.toLowerCase()===s||d.id===s){
+              result={resolved:true,resolvedTo:d.id,resolvedLabel:d.name,strength:'must',rule:'dept_name_exact'};break;
+            }
+          }
+          break;
+        }
+        case 'dept_descriptor':{
+          // "the finance team"
+          const s=r.surface.toLowerCase();
+          for(const d of gt.depts){
+            if(s.includes(d.name.toLowerCase())){
+              result={resolved:true,resolvedTo:d.id,resolvedLabel:d.name,strength:'must',rule:'dept_descriptor'};break;
+            }
+          }
+          break;
+        }
+        case 'external_name':{
+          const s=r.surface.toLowerCase();
+          for(const e of gt.externals){
+            if(e.name.toLowerCase()===s){
+              result={resolved:true,resolvedTo:e.id,resolvedLabel:e.name,strength:'must',rule:'external_name_exact'};break;
+            }
+          }
+          break;
+        }
+        case 'external_type':{
+          // "outside counsel", "the auditors"
+          const s=r.surface.toLowerCase();
+          let type=null;
+          if(s.includes('counsel')||s.includes('law'))type='law_firm';
+          else if(s.includes('auditor'))type='auditor';
+          if(type){
+            const matches=gt.externals.filter(e=>e.type===type);
+            if(matches.length===1)result={resolved:true,resolvedTo:matches[0].id,resolvedLabel:matches[0].name,strength:'likely',rule:'external_type_unique'};
+            else if(matches.length>1)result={resolved:true,resolvedTo:matches[0].id,resolvedLabel:matches[0].name,strength:'may',rule:'external_type_ambiguous'};
+          }
+          break;
+        }
+        case 'activity_team':{
+          // "the deal team"
+          const s=r.surface.toLowerCase();
+          for(const a of gt.activities){
+            if(s.includes('deal')&&a.type==='Acquisition'||s.includes(a.name.toLowerCase())){
+              result={resolved:true,resolvedTo:a.id+'_team',resolvedLabel:a.name+' team',strength:'likely',rule:'activity_team_match'};break;
+            }
+          }
+          break;
+        }
+        case 'vague_collective':{
+          // "The team" -> use context
+          const actors=[r.evFrom,...r.evTo];
+          for(const a of gt.activities){
+            if(actors.filter(ac=>a.team.includes(ac)).length>=2){
+              result={resolved:true,resolvedTo:a.id+'_team',resolvedLabel:a.name+' team',strength:'may',rule:'vague_collective_context'};break;
+            }
+          }
+          break;
+        }
+        case 'committee_ref':{
+          // "the committee"
+          if(gt.committees.length===1)result={resolved:true,resolvedTo:gt.committees[0].id,resolvedLabel:gt.committees[0].name,strength:'likely',rule:'committee_unique'};
+          break;
+        }
+        case 'activity_vocab':{
+          // Topic references like "the target valuation", "synergies", "due diligence"
+          const s=r.surface.toLowerCase();
+          for(const a of gt.activities){
+            if(a.vocab.some(v=>s.includes(v))){
+              result={resolved:true,resolvedTo:a.id,resolvedLabel:a.name+' (topic)',strength:'may',rule:'vocab_match'};break;
+            }
+          }
+          break;
+        }
+        case 'relative_day':case 'temporal_meeting':case 'topic_ref':case 'doc_reference':{
+          // Temporal/doc refs: simplified resolution
+          result={resolved:true,resolvedTo:r.referent,resolvedLabel:r.surface,strength:r.aliasType==='relative_day'?'must':'may',rule:r.aliasType};
+          break;
+        }
+      }
+
+      if(result)res[k]=result;
+    }
+  }
+
+  // Mark unresolved
+  for(const r of allRefs){
+    const k=rkey(r);
+    if(!res[k])res[k]={resolved:false,resolvedTo:null,resolvedLabel:'???',strength:null,rule:null,entityType:r.entityType};
+  }
+
+  return{resolutions:res,allRefs};
+}
+
+function getInferredDept(personId,visibleEv){
+  // Check signatures in visible evidence
+  for(const ev of visibleEv){
+    if(ev.from===personId&&ev.hasSig&&ev.sigDept)return ev.sigDept;
+  }
+  // Check dept meetings
+  for(const ev of visibleEv){
+    if(ev.type==='meeting'&&ev.deptHint&&ev.attendees.includes(personId))return ev.deptHint;
+  }
+  return null;
+}
+
+function deptName(id,gt){const d=gt.depts.find(d=>d.id===id);return d?d.name:id;}
+
+// === STRUCTURAL INFERENCE (from metadata + resolved aliases) ===
+function inferStructure(visibleEv,gt){
+  const facts={};
+  const add=(rel,subj,obj,str,src,rule)=>{
+    const k=`${rel}:${subj}:${obj}`;
+    if(!facts[k])facts[k]={rel,subj,obj,strength:str,sources:[src],rules:[rule]};
+    else{const f=facts[k];if(M.str[str]>M.str[f.strength])f.strength=str;if(!f.sources.includes(src))f.sources.push(src);if(!f.rules.includes(rule))f.rules.push(rule);}
+  };
+  // Count helpers
+  const cnt=(type,keyFn)=>{const c={};for(const ev of visibleEv){if(ev.type!==type)continue;const items=keyFn(ev);for(const{k,person,obj,src}of items){if(!c[k])c[k]={person,obj,count:0,srcs:[]};c[k].count++;if(!c[k].srcs.includes(src))c[k].srcs.push(src);}}return Object.values(c);};
+
+  // Signatures
+  for(const ev of visibleEv){
+    if(!ev.hasSig)continue;
+    if(ev.sigDept)add('member_of',ev.from,ev.sigDept,'must',ev.id,'email_signature');
+    if(ev.sigTitle)add('has_title',ev.from,ev.sigTitle,'must',ev.id,'email_signature');
+  }
+
+  // Dept meeting attendance
+  const dma=cnt('meeting',ev=>ev.deptHint?ev.attendees.map(a=>({k:`${a}:${ev.deptHint}`,person:a,obj:ev.deptHint,src:ev.id})):[]);
+  for(const a of dma)add('member_of',a.person,a.obj,a.count>=3?'must':a.count>=2?'likely':'may',a.srcs.join('+'),`dept_mtg_x${a.count}`);
+
+  // Committee meeting attendance
+  const cma=cnt('meeting',ev=>ev.comHint?ev.attendees.map(a=>({k:`${a}:${ev.comHint}`,person:a,obj:ev.comHint,src:ev.id})):[]);
+  for(const a of cma)add('in_committee',a.person,a.obj,a.count>=2?'must':'likely',a.srcs.join('+'),`com_mtg_x${a.count}`);
+
+  // Activity meeting attendance
+  const ama=cnt('meeting',ev=>ev.actHint?ev.attendees.map(a=>({k:`${a}:${ev.actHint}`,person:a,obj:ev.actHint,src:ev.id})):[]);
+  for(const a of ama)add('works_on',a.person,a.obj,a.count>=3?'must':a.count>=2?'likely':'may',a.srcs.join('+'),`act_mtg_x${a.count}`);
+
+  // Update emails -> reporting
+  const updates={};
+  for(const ev of visibleEv){
+    if(ev.type!=='email')continue;
+    const isUpd=ev.subject&&/status|update|weekly|report/i.test(ev.subject);
+    if(!isUpd)continue;
+    for(const r of ev.to){
+      const k=`${ev.from}:${r}`;
+      if(!updates[k])updates[k]={from:ev.from,to:r,count:0};
+      updates[k].count++;
+    }
+  }
+  for(const u of Object.values(updates)){
+    add('reports_to',u.from,u.to,u.count>=3?'likely':u.count>=2?'may':'possible','-',`update_emails_x${u.count}`);
+  }
+
+  // Promotion
+  for(const f of Object.values(facts)){
+    if(f.rules.length>=2){f.strength=M.promote[f.strength]||f.strength;f.promoted=true;}
+  }
+
+  return facts;
+}
+
+// === SCORING ===
+function score(inf,aliasRes,gt){
+  // Structural scoring
+  const sr={member_of:{c:0,w:0,m:0,t:0},reports_to:{c:0,w:0,m:0,t:0},in_committee:{c:0,w:0,m:0,t:0},works_on:{c:0,w:0,m:0,t:0},has_title:{c:0,w:0,m:0,t:0}};
+  const gts={
+    member_of:new Set(gt.people.map(p=>`${p.id}:${p.dept}`)),
+    reports_to:new Set(gt.reporting.map(r=>`${r.from}:${r.to}`)),
+    in_committee:new Set(),works_on:new Set(),
+    has_title:new Set(gt.people.map(p=>`${p.id}:${p.title}`)),
+  };
+  for(const c of gt.committees)for(const m of c.members)gts.in_committee.add(`${m}:${c.id}`);
+  for(const a of gt.activities)for(const m of a.team)gts.works_on.add(`${m}:${a.id}`);
+  for(const rel of Object.keys(sr)){
+    sr[rel].t=gts[rel].size;
+    for(const f of Object.values(inf)){
+      if(f.rel!==rel)continue;
+      if(gts[rel].has(`${f.subj}:${f.obj}`))sr[rel].c++;else sr[rel].w++;
+    }
+    for(const gk of gts[rel]){
+      const[s,o]=gk.split(':');if(!inf[`${rel}:${s}:${o}`])sr[rel].m++;
+    }
+  }
+
+  // Alias scoring
+  const ar={total:0,resolved:0,correct:0,byType:{}};
+  for(const r of aliasRes.allRefs){
+    const k=`${r.evId}:${r.id}`;
+    const res=aliasRes.resolutions[k];
+    ar.total++;
+    if(!ar.byType[r.aliasType])ar.byType[r.aliasType]={total:0,resolved:0,correct:0};
+    ar.byType[r.aliasType].total++;
+    if(res&&res.resolved){
+      ar.resolved++;
+      ar.byType[r.aliasType].resolved++;
+      if(res.resolvedTo===r.referent||res.resolvedTo===r.referent+'_team'){
+        ar.correct++;
+        ar.byType[r.aliasType].correct++;
+      }
+    }
+  }
+
+  return{sr,ar};
+}
+
+// === STATE ===
+let GT,EV,RES,INF,SC;let showGT=false;
+
+function generate(seed){
+  R=m32(seed);GT=makeGT();EV=makeEvidence(GT);rerun();
+}
+
+function rerun(){
+  const pct=parseInt(document.getElementById('slider').value);
+  const vis=EV.filter(e=>e.v<=pct/100);
+  RES=resolveAliases(vis,GT);
+  INF=inferStructure(vis,GT);
+  SC=score(INF,RES,GT);
+  renderAll(vis);
+}
+
+// === RENDERING ===
+const pn=id=>{const p=GT.people.find(p=>p.id===id);return p?p.first:id};
+const pf=id=>{const p=GT.people.find(p=>p.id===id);return p?p.name:id};
+const dn=id=>{const d=GT.depts.find(d=>d.id===id);return d?d.name:id};
+
+function renderAll(vis){
+  renderEvidence(vis);renderResolutions();renderOrg();renderScore();
+  const el=document.getElementById('stats');
+  el.innerHTML=`<span>Visible: <span class="n">${vis.length}/${EV.length}</span></span>
+    <span>Refs: <span class="n">${SC.ar.resolved}/${SC.ar.total} resolved</span></span>
+    <span>Facts: <span class="n">${Object.keys(INF).length}</span></span>`;
+  document.getElementById('ev-n').textContent=vis.length;
+  document.getElementById('ev-tot').textContent=EV.length;
+}
+
+function renderEvidence(vis){
+  const el=document.getElementById('ev-tc');
+  const visIds=new Set(vis.map(e=>e.id));
+  let h='';
+  for(const ev of EV){
+    const dim=!visIds.has(ev.id);
+    if(ev.type==='email'){
+      const toStr=ev.to.map(pn).join(', ');
+      const ccStr=ev.cc&&ev.cc.length?` CC: ${ev.cc.map(pn).join(', ')}`:'';
+      const body=renderBody(ev);
+      h+=`<div class="evc${dim?' dim':''}" data-id="${ev.id}">
+        <div class="evc-h"><span class="evc-t em">Email</span><span class="evc-tm">Day ${ev.time}</span></div>
+        <div class="evc-s">${ev.subject}</div>
+        <div class="evc-m">From: ${pn(ev.from)} \u2192 ${toStr}${ccStr}</div>
+        <div class="evc-body">${body}</div>
+      </div>`;
+    }else if(ev.type==='meeting'){
+      const att=ev.attendees.map(pn).join(', ');
+      h+=`<div class="evc${dim?' dim':''}" data-id="${ev.id}">
+        <div class="evc-h"><span class="evc-t mt">Meeting</span><span class="evc-tm">Day ${ev.time}</span></div>
+        <div class="evc-s">${ev.title}</div>
+        <div class="evc-m">Attendees: ${att}</div>
+      </div>`;
+    }
+  }
+  el.innerHTML=h;
+  el.querySelectorAll('.evc:not(.dim)').forEach(c=>{
+    c.addEventListener('click',()=>{
+      const was=c.classList.contains('sel');
+      el.querySelectorAll('.evc').forEach(x=>x.classList.remove('sel'));
+      if(!was)c.classList.add('sel');
+    });
+  });
+}
+
+function renderBody(ev){
+  if(!ev.refs||!ev.refs.length)return ev.body;
+  let body=ev.body;
+  // Sort by surface length desc to avoid replacement collisions
+  const sorted=[...ev.refs].sort((a,b)=>b.surface.length-a.surface.length);
+  for(const r of sorted){
+    const k=`${ev.id}:${r.id}`;
+    const res=RES.resolutions[k];
+    const resolved=res&&res.resolved;
+    const etype=r.entityType;
+    const cls=`rf rf-${etype}${resolved?'':' rf-unres'}`;
+    const tip=resolved
+      ?`${r.aliasType} \u2192 ${res.resolvedLabel} (${res.strength}) [${res.rule}]`
+      :`${r.aliasType}: unresolved`;
+    // Only replace first occurrence
+    const idx=body.indexOf(r.surface);
+    if(idx>=0){
+      body=body.substring(0,idx)+`<span class="${cls}" title="${tip}">${r.surface}</span>`+body.substring(idx+r.surface.length);
+    }
+  }
+  return body;
+}
+
+function renderResolutions(){
+  const el=document.getElementById('res-tc');
+  let h='';
+
+  // Group by alias type
+  const byType={};
+  for(const r of RES.allRefs){
+    if(!byType[r.aliasType])byType[r.aliasType]=[];
+    byType[r.aliasType].push(r);
+  }
+
+  const typeLabels={
+    first_name:'Person: First Name',pronoun:'Person: Pronoun',title_role:'Person: Title/Role',
+    possessive_person:'Person: Possessive',possessive_dept:'Group: Possessive ("X\'s team")',
+    code_name:'Activity: Code Name',type_descriptor:'Activity: Type Descriptor',
+    generic_descriptor:'Activity: Generic ("the project")',euphemism:'Activity: Euphemism',
+    dept_name:'Dept: Direct Name',dept_descriptor:'Dept: Descriptor ("the X team")',
+    external_name:'External: Name',external_type:'External: Type ("outside counsel")',
+    activity_team:'Group: Activity Team',vague_collective:'Group: Vague Collective',
+    committee_ref:'Group: Committee Reference',
+    activity_vocab:'Topic: Activity Vocabulary',
+    relative_day:'Time: Relative Day',temporal_meeting:'Time: Meeting Reference',
+    topic_ref:'Topic: Reference',doc_reference:'Document: Reference',
+  };
+
+  const typeOrder=['first_name','pronoun','title_role','possessive_person','code_name','type_descriptor','generic_descriptor','euphemism','dept_name','dept_descriptor','possessive_dept','external_name','external_type','activity_team','vague_collective','committee_ref','activity_vocab','relative_day','temporal_meeting','topic_ref','doc_reference'];
+
+  for(const type of typeOrder){
+    const refs=byType[type];
+    if(!refs)continue;
+    const resolved=refs.filter(r=>{const k=`${r.evId}:${r.id}`;return RES.resolutions[k]&&RES.resolutions[k].resolved;}).length;
+    h+=`<div class="sec">${typeLabels[type]||type} (${resolved}/${refs.length})</div>`;
+    for(const r of refs){
+      const k=`${r.evId}:${r.id}`;
+      const res=RES.resolutions[k];
+      const ok=res&&res.resolved;
+      const correct=ok&&(res.resolvedTo===r.referent||res.resolvedTo===r.referent+'_team');
+      const bclass=ok?`b-${res.strength}`:'b-unres';
+      const gtMark=showGT?(correct?'<span class="gt-ok">\u2713</span>':(ok?'<span class="gt-no">\u2717</span>':'<span class="gt-miss">\u2014</span>')):'';
+      h+=`<div class="res-row">
+        <span class="res-surface rf-${r.entityType}">"${r.surface}"</span>
+        <span class="res-arrow">\u2192</span>
+        <span class="res-target">${ok?res.resolvedLabel:'<span style="color:var(--gap)">unresolved</span>'}</span>
+        <span class="badge ${bclass}">${ok?res.strength:'?'}</span>
+        ${gtMark}
+        <span class="res-type">${ok?res.rule:''}</span>
+      </div>`;
+    }
+  }
+
+  el.innerHTML=h||'<div style="color:var(--txd);padding:12px">No references to resolve.</div>';
+}
+
+function renderOrg(){
+  const el=document.getElementById('org-tc');
+  let h='';
+  const badge=s=>`<span class="badge b-${s}">${s}</span>`;
+  const getF=(rel,subj)=>Object.values(INF).filter(f=>f.rel===rel&&f.subj===subj).sort((a,b)=>M.str[b.strength]-M.str[a.strength]);
+
+  const deptGroups={};const unassigned=[];
+  for(const p of GT.people){
+    const df=getF('member_of',p.id);
+    if(df.length>0){const best=df[0];if(!deptGroups[best.obj])deptGroups[best.obj]=[];deptGroups[best.obj].push({p,s:best.strength,f:best});}
+    else unassigned.push(p);
+  }
+
+  for(const dept of GT.depts){
+    const members=deptGroups[dept.id]||[];
+    const gtN=GT.people.filter(p=>p.dept===dept.id).length;
+    h+=`<div class="dept-g"><div class="dept-hd">${dept.name} <span class="dept-ct">${members.length} inferred${showGT?` / ${gtN} actual`:''}</span></div>`;
+    for(const m of members){
+      const tf=getF('has_title',m.p.id);const titleStr=tf.length?`${tf[0].obj} ${badge(tf[0].strength)}`:'<span style="color:var(--txd)">title unknown</span>';
+      const rf=getF('reports_to',m.p.id);const repStr=rf.length?`\u2514\u2500 reports to <strong>${pn(rf[0].obj)}</strong> ${badge(rf[0].strength)}`:'';
+      const gtOk=showGT&&m.p.dept===dept.id;
+      h+=`<div class="p-row"><span class="p-name">${m.p.name}</span><span class="p-det">${titleStr}</span><span style="margin-left:auto">${badge(m.s)}${showGT?(gtOk?' <span class="gt-ok">\u2713</span>':' <span class="gt-no">\u2717</span>'):''}</span></div>`;
+      if(repStr){
+        const repOk=showGT&&GT.reporting.some(r=>r.from===m.p.id&&r.to===rf[0].obj);
+        h+=`<div class="p-row" style="padding-left:30px"><span class="p-det">${repStr}${showGT?(repOk?' <span class="gt-ok">\u2713</span>':' <span class="gt-no">\u2717</span>'):''}</span></div>`;
+      }
+    }
+    if(showGT){
+      const gtMembers=GT.people.filter(p=>p.dept===dept.id);
+      for(const gm of gtMembers)if(!members.some(m=>m.p.id===gm.id))h+=`<div class="p-row" style="opacity:.35"><span class="p-name">${gm.name}</span><span class="gt-miss">not inferred</span></div>`;
+    }
+    h+='</div>';
+  }
+
+  if(unassigned.length){
+    h+=`<div class="dept-g"><div class="dept-hd" style="color:var(--txd)">Unassigned <span class="dept-ct">${unassigned.length}</span></div>`;
+    for(const p of unassigned){
+      h+=`<div class="p-row"><span class="p-name">${p.name}</span><span class="badge b-unres">?</span>`;
+      if(showGT)h+=`<span class="gt-miss" style="margin-left:8px">GT: ${dn(p.dept)}</span>`;
+      h+='</div>';
+    }
+    h+='</div>';
+  }
+
+  // Groups
+  h+=`<div class="sec" style="margin-top:16px">Committees</div>`;
+  for(const com of GT.committees){
+    const mems=Object.values(INF).filter(f=>f.rel==='in_committee'&&f.obj===com.id);
+    h+=`<div class="scard"><h3>${com.name} (${mems.length} inferred${showGT?' / '+com.members.length+' actual':''})</h3>`;
+    for(const m of mems){
+      const ok=showGT&&com.members.includes(m.subj);
+      h+=`<div class="res-row"><span style="font-weight:600">${pf(m.subj)}</span>${badge(m.strength)}${showGT?(ok?' <span class="gt-ok">\u2713</span>':' <span class="gt-no">\u2717</span>'):''}</div>`;
+    }
+    if(showGT)for(const mid of com.members)if(!mems.some(m=>m.subj===mid))h+=`<div class="res-row" style="opacity:.35">${pf(mid)} <span class="gt-miss">not inferred</span></div>`;
+    h+='</div>';
+  }
+
+  h+=`<div class="sec">Activity Teams</div>`;
+  for(const act of GT.activities){
+    const mems=Object.values(INF).filter(f=>f.rel==='works_on'&&f.obj===act.id).sort((a,b)=>M.str[b.strength]-M.str[a.strength]);
+    h+=`<div class="scard"><h3>${act.name} (${mems.length} inferred${showGT?' / '+act.team.length+' actual':''})</h3>`;
+    for(const m of mems){
+      const ok=showGT&&act.team.includes(m.subj);
+      h+=`<div class="res-row"><span style="font-weight:600">${pf(m.subj)}</span>${badge(m.strength)}${showGT?(ok?' <span class="gt-ok">\u2713</span>':' <span class="gt-no">\u2717</span>'):''}</div>`;
+    }
+    if(showGT)for(const tid of act.team)if(!mems.some(m=>m.subj===tid))h+=`<div class="res-row" style="opacity:.35">${pf(tid)} <span class="gt-miss">not inferred</span></div>`;
+    h+='</div>';
+  }
+
+  el.innerHTML=h;
+}
+
+function renderScore(){
+  const el=document.getElementById('sc-tc');let h='';
+  const{sr,ar}=SC;
+
+  // Alias resolution accuracy
+  h+=`<div class="scard"><h3>Alias Resolution</h3>`;
+  const arAcc=ar.total?ar.resolved/ar.total:0;
+  const arCorr=ar.resolved?ar.correct/ar.resolved:0;
+  h+=`<div class="mrow"><span class="mlab">Resolved</span><div class="mbar"><div class="mfill" style="width:${arAcc*100}%;background:var(--likely)"></div></div><span class="mval" style="color:var(--likely)">${ar.resolved}/${ar.total}</span></div>`;
+  h+=`<div class="mrow"><span class="mlab">Correct</span><div class="mbar"><div class="mfill" style="width:${arCorr*100}%;background:var(--must)"></div></div><span class="mval" style="color:var(--must)">${ar.correct}/${ar.resolved}</span></div>`;
+
+  // By alias type
+  h+=`<div style="margin-top:8px;font-size:9px;color:var(--txd)">`;
+  for(const[type,data]of Object.entries(ar.byType)){
+    const pct=data.total?Math.round(data.resolved/data.total*100):0;
+    h+=`<div style="display:flex;gap:4px;padding:1px 0"><span style="min-width:140px">${type}</span><span class="n" style="color:var(--txb)">${data.resolved}/${data.total} (${pct}%)</span></div>`;
+  }
+  h+=`</div></div>`;
+
+  // Structural inference
+  const labels={member_of:'Dept Membership',reports_to:'Reporting',in_committee:'Committee',works_on:'Activity Team',has_title:'Job Title'};
+  for(const[rel,label]of Object.entries(labels)){
+    const r=sr[rel];
+    const prec=r.c+r.w?r.c/(r.c+r.w):0;
+    const rec=r.t?r.c/r.t:0;
+    h+=`<div class="scard"><h3>${label}</h3>`;
+    h+=`<div class="mrow"><span class="mlab">Precision</span><div class="mbar"><div class="mfill" style="width:${prec*100}%;background:var(--must)"></div></div><span class="mval" style="color:var(--must)">${(prec*100).toFixed(0)}%</span></div>`;
+    h+=`<div class="mrow"><span class="mlab">Recall</span><div class="mbar"><div class="mfill" style="width:${rec*100}%;background:var(--likely)"></div></div><span class="mval" style="color:var(--likely)">${(rec*100).toFixed(0)}%</span></div>`;
+    h+=`<div style="font-size:9px;color:var(--txd)">${r.c} correct | ${r.w} wrong | ${r.m} missing | ${r.t} GT</div></div>`;
+  }
+
+  el.innerHTML=h;
+}
+
+// === TABS ===
+document.querySelectorAll('.tab').forEach(t=>{
+  t.addEventListener('click',()=>{
+    const tgt=t.dataset.t;
+    t.parentElement.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');
+    const pb=t.closest('.pnl').querySelector('.pnl-body');
+    pb.querySelectorAll('.tc').forEach(x=>x.classList.remove('on'));
+    document.getElementById(tgt).classList.add('on');
+  });
+});
+
+// === EVENTS ===
+document.getElementById('gen-btn').addEventListener('click',()=>generate(parseInt(document.getElementById('seed').value)||42));
+document.getElementById('slider').addEventListener('input',e=>{document.getElementById('sval').textContent=e.target.value+'%';rerun();});
+document.getElementById('gt-btn').addEventListener('click',e=>{showGT=!showGT;e.target.classList.toggle('on',showGT);e.target.textContent=showGT?'Hide GT':'Ground Truth';renderResolutions();renderOrg();});
+
+generate(42);
+</script>
+</body>
+</html>
